@@ -111,31 +111,48 @@ class Program
         return phoneNumber;
     }
 
+
     private static async Task EnsureLoggedInAsync(IPage page)
     {
-        await page.GotoAsync("https://partners.fresha.com/sales/appointments-list/", new PageGotoOptions
-        {
-            WaitUntil = WaitUntilState.DOMContentLoaded,
-            Timeout = 45_000
-        });
+        await page.GotoAsync(
+            "https://partners.fresha.com/sales/appointments-list/",
+            new PageGotoOptions
+            {
+                WaitUntil = WaitUntilState.DOMContentLoaded,
+                Timeout = 60000
+            });
 
-        await page.WaitForTimeoutAsync(2000);
-
+        await page.WaitForTimeoutAsync(3000);
         await AcceptCookiesAsync(page);
-        
-        if (page.Url.Contains("/sign-in") || await page.Locator("form[action*='sign-in']").IsVisibleAsync(new() { Timeout = 2_000 }))
-        {
-            Console.WriteLine("Logging in...");
-            await LoginAsync(page);
 
-            // Save session (cookies + local storage)
-            await page.Context.StorageStateAsync(new() { Path = SessionFile });
+        if (page.Url.Contains("/sign-in"))
+        {
+            Console.WriteLine("Fresha login required.");
+            Console.WriteLine("Please log in manually in the browser.");
+
+            // Allow time for login, verification or 2FA.
+            await page.WaitForURLAsync(
+                url => !url.Contains("/sign-in"),
+                new PageWaitForURLOptions
+                {
+                    Timeout = 180000
+                });
+
+            Console.WriteLine("Login successful!");
+
+            // Save the new authenticated session.
+            await page.Context.StorageStateAsync(
+                new BrowserContextStorageStateOptions
+                {
+                    Path = SessionFile
+                });
         }
         else
         {
-            Console.WriteLine("Session restored, logged in.");
+            Console.WriteLine("Session restored successfully.");
         }
     }
+
 
     private static async Task LoginAsync(IPage page)
     {
@@ -275,11 +292,17 @@ class Program
             var services = agendamentos.Select(a => a.Service).Distinct();
             string serviceText = string.Join(", ", services);
 
-            string messageRaw = $"Olá {firstName} 🤍\n" +
-                                $"Lembrete: a tua marcação é amanhã, dia {date}, às {time}h, para {serviceText} com a Yara.\n\n" +
-                                "Peço para quando chegares à porta mandar mensagem por aqui por favor.\n\n" +
-                                "É uma casa à frente da Escola Marquês de Pombal (estrada só de um sentido), com portões verdes e é do lado esquerdo de um terreno vazio. \n\n" +
-                                "Com carinho,\n𝐋𝐢𝐧𝐞𝐚 𝐒𝐭𝐮𝐝𝐢𝐨";
+            string messageRaw = $"Olá {firstName} ✨\n" +
+                                $"Amanhã, é dia de vir ao Linea Studio para o teu momento de cuidado com a Yara.\n\n" +
+                                $"*Serviço:* {serviceText}\n" +
+                                $"*Data:* {date}\n" +
+                                $"*Hora:* {time}h\n\n" +
+                                "Será um prazer receber-te 🤍\n\n" +
+                                "⏰ *Pontualidade*\n\nCada marcação é agendada de acordo com o tempo necessário para o serviço, respeitando o horário de cada cliente.\n\n" +
+                                "É aceite uma *tolerância máxima de 10 minutos de atraso*. Após esses 10 minutos, *o atendimento não será realizado*, uma vez que o horário seguinte se encontra reservado para outra cliente.\n\n" +
+                                "Agradeço a tua compreensão e pontualidade, para que cada atendimento decorra com a tranquilidade, a dedicação e o cuidado que definem a experiência Linea. \n\n" +
+                                "Com carinho,\n" +
+                                "𝐋𝐢𝐧𝐞𝐚 𝐒𝐭𝐮𝐝𝐢𝐨";
 
             string messageHtml = WebUtility.HtmlEncode(messageRaw).Replace("\n", "<br>");
             string messageEncoded = Uri.EscapeDataString(messageRaw);
