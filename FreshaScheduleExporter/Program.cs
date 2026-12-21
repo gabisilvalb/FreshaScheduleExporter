@@ -5,15 +5,18 @@ using Microsoft.Playwright;
 
 class Program
 {
-    private static readonly string SessionFile = Path.Combine(AppContext.BaseDirectory, "fresha_session.json");
-    //private const string WhatsAppApiUrl = "https://graph.facebook.com/v17.0/";
-    //private const string WhatsAppPhoneNumberId = "YOUR_WHATSAPP_PHONE_NUMBER_ID"; // Replace with your phone number ID
-    //private const string WhatsAppToken = "YOUR_WHATSAPP_ACCESS_TOKEN"; // Replace with your access token
+    private static readonly string AppDataDir = Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "FreshaExporter");
+    private static readonly string SessionFile = Path.Combine(AppDataDir, "fresha_session.json");
 
     static async Task Main(string[] args)
     {
         try
         {
+            Directory.CreateDirectory(AppDataDir);
+            foreach (var old in Directory.GetFiles(AppContext.BaseDirectory, "HtmlAppointments_*.html"))
+            {
+                try { File.Delete(old); } catch { }
+            }
             Console.WriteLine("Starting Fresha Schedule Exporter...");
 
             // Step 1: Export appointments from Fresha (your existing code)
@@ -35,7 +38,7 @@ class Program
     private static async Task<string> ExportAppointmentsFromFreshaAsync()
     {
         using var playwright = await Playwright.CreateAsync();
-        var browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = false });
+        var browser = await playwright.Chromium.LaunchAsync(new BrowserTypeLaunchOptions { Headless = false, Channel = "chrome" });
         var context = await LoadOrCreateContextAsync(browser);
 
         var page = await context.NewPageAsync();
@@ -114,43 +117,27 @@ class Program
 
     private static async Task EnsureLoggedInAsync(IPage page)
     {
-        await page.GotoAsync(
-            "https://partners.fresha.com/sales/appointments-list/",
-            new PageGotoOptions
-            {
-                WaitUntil = WaitUntilState.DOMContentLoaded,
-                Timeout = 60000
-            });
-
+        await page.GotoAsync("https://partners.fresha.com/sales/appointments-list/",
+            new PageGotoOptions { WaitUntil = WaitUntilState.DOMContentLoaded, Timeout = 60000 });
         await page.WaitForTimeoutAsync(3000);
         await AcceptCookiesAsync(page);
 
-        if (page.Url.Contains("/sign-in"))
+        Console.WriteLine($"Current URL: {page.Url}");
+
+        bool loggedIn = !page.Url.Contains("sign-in") && !page.Url.Contains("login")
+                                                      && await page.Locator("text='Exportar'").First
+                                                          .IsVisibleAsync(new() { Timeout = 8000 });
+
+        if (!loggedIn)
         {
-            Console.WriteLine("Fresha login required.");
-            Console.WriteLine("Please log in manually in the browser.");
-
-            // Allow time for login, verification or 2FA.
-            await page.WaitForURLAsync(
-                url => !url.Contains("/sign-in"),
-                new PageWaitForURLOptions
-                {
-                    Timeout = 180000
-                });
-
+            Console.WriteLine("Login required. Please log in manually (you have 3 minutes)...");
+            await page.WaitForSelectorAsync("text='Exportar'", new() { Timeout = 180000 });
             Console.WriteLine("Login successful!");
+        }
+        else Console.WriteLine("Session restored successfully.");
 
-            // Save the new authenticated session.
-            await page.Context.StorageStateAsync(
-                new BrowserContextStorageStateOptions
-                {
-                    Path = SessionFile
-                });
-        }
-        else
-        {
-            Console.WriteLine("Session restored successfully.");
-        }
+        // Always refresh the saved session
+        await page.Context.StorageStateAsync(new() { Path = SessionFile });
     }
 
 
@@ -348,8 +335,7 @@ class Program
         {
             if (OperatingSystem.IsWindows())
             {
-                Process.Start(new ProcessStartInfo("cmd", $"/c start \"\" \"{filePath}\"") { CreateNoWindow = true });
-                File.Delete(filePath);
+                Process.Start(new ProcessStartInfo(filePath) { UseShellExecute = true });
             }
             else if (OperatingSystem.IsMacOS())
             {
